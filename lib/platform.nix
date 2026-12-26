@@ -34,6 +34,9 @@ let
             hash = "sha256-8kwrI0pPCfFoA9tEsle5X/BBtrHFcfw8cMvStHTYaz4=";
           };
           cargoHash = "sha256-pq09R4V0o99HvcnddaAkY4/0PUtMXL+BRg/nWvO+/GU=";
+          # linker_args creates and executes temporary Zig scripts. Concurrent
+          # test processes can inherit a writable descriptor and cause ETXTBSY.
+          dontUseCargoParallelTests = true;
           preCheck = (old.preCheck or "") + ''
             export HOME=$(mktemp -d)
           '';
