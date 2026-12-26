@@ -16,13 +16,12 @@ lib.extendMkDerivation {
     "installPath"
   ];
   extendDrvArgs =
-    _:
+    finalAttrs:
     {
-      pname,
       target,
       crateType ? "bin",
       allowedLibraries ? null,
-      cargoPackage ? pname,
+      cargoPackage ? finalAttrs.pname,
       bin ? cargoPackage,
       libName ? lib.replaceStrings [ "-" ] [ "_" ] cargoPackage,
       buildType ? "release",
@@ -51,7 +50,17 @@ lib.extendMkDerivation {
         else
           buildType;
       source = "target/${target.rustTarget}/${profile}/${file}";
-      dest = args.installPath or (if library then "lib/${file}" else "bin/${file}");
+      # The path can depend on finalAttrs.pname. Validate the value, not
+      # the attribute set that must exist before finalAttrs can be read.
+      dest =
+        let
+          path = args.installPath or (if library then "lib/${file}" else "bin/${file}");
+        in
+        assert lib.assertMsg (
+          builtins.match "[a-zA-Z0-9_+.-]+(/[a-zA-Z0-9_+.-]+)*" path != null
+          && !builtins.elem ".." (lib.splitString "/" path)
+        ) "portable-rust: installPath must be relative to the output";
+        path;
       select =
         if library then
           [ "--lib" ]
@@ -64,10 +73,6 @@ lib.extendMkDerivation {
     assert lib.assertMsg (
       if library then !(args ? bin) else !(args ? libName)
     ) "portable-rust: use bin for a binary and libName for a cdylib";
-    assert lib.assertMsg (
-      builtins.match "[a-zA-Z0-9_+.-]+(/[a-zA-Z0-9_+.-]+)*" dest != null
-      && !builtins.elem ".." (lib.splitString "/" dest)
-    ) "portable-rust: installPath must be relative to the output";
     build.defaults
     // build.artifactAttrs {
       path = "$out/${dest}";

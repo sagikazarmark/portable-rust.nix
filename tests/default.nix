@@ -68,6 +68,14 @@ in
     assert builtins.length (builtins.attrNames targets) == 6;
     assert target.cargoTarget == "aarch64-unknown-linux-gnu.2.31";
     assert direct.cargoTarget == "aarch64-unknown-linux-gnu";
+    assert
+      (
+        (build {
+          inherit target;
+          pname = "old-name";
+        }).overrideAttrs
+          { inherit (probe) pname; }
+      ).drvPath == (build { inherit target; }).drvPath;
     assert (pkgs.callPackage ../. { }).targets == targets;
     assert fails (mkTarget {
       arch = "armv7";
