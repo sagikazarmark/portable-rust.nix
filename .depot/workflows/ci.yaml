@@ -1,12 +1,13 @@
-# Depot CI has Linux sandboxes. Cross-compile Darwin here too; GitHub Actions
-# runs the resulting Mach-O executables and libraries on macOS.
+# Run directly from the repository root before Depot registers the triggers:
+# depot ci run --workflow .depot/workflows/ci.yaml --follow
+# Cross-compile Darwin on Linux here; GitHub Actions runs the macOS probes.
 name: CI
 
 on:
   push:
     branches: [main]
   pull_request:
-  workflow_dispatch:
+  workflow_dispatch: {}
 
 permissions:
   contents: read

@@ -41,3 +41,19 @@ CI works without a project cache. To enable one, set `CACHIX_CACHE` as a
 repository variable and `CACHIX_AUTH_TOKEN` as a secret. Pull requests never
 receive the push token. Depot CI requires its GitHub App to have access to
 the repository.
+
+## Triggering Depot CI
+
+From the repository root, use the signed-in Depot CLI to run the local
+workflow, including any unpushed changes:
+
+```sh
+depot ci run --workflow .depot/workflows/ci.yaml --follow
+```
+
+Once Depot has registered the workflow on the default branch, you can
+instead dispatch the published version by filename:
+
+```sh
+depot ci dispatch --repo sagikazarmark/portable-rust.nix --workflow ci.yaml --ref main
+```
