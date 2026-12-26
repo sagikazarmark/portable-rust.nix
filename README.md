@@ -3,9 +3,10 @@
 [![CI](https://img.shields.io/github/actions/workflow/status/sagikazarmark/portable-rust.nix/ci.yaml?style=flat-square)](https://github.com/sagikazarmark/portable-rust.nix/actions/workflows/ci.yaml)
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/sagikazarmark/portable-rust.nix/badge)](https://scorecard.dev/viewer/?uri=github.com/sagikazarmark/portable-rust.nix)
 
-Cross-compile Rust executables and shared libraries with Nix and Zig.
-Build on Linux (x86_64 or ARM64) or macOS (ARM64). Copy the resulting
-files to the target machine without installing Nix there.
+Build Rust binaries and shared libraries with Nix. Run them anywhere without Nix.
+
+Use Zig to cross-compile for Linux and macOS from Linux (x86_64 or ARM64)
+or macOS (ARM64).
 
 ## Try it
 

@@ -1,5 +1,5 @@
 {
-  description = "Cross-compile portable Rust executables and shared libraries for Linux and macOS with Nix and Zig";
+  description = "Build Rust binaries and shared libraries with Nix. Run them anywhere without Nix.";
 
   inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
   inputs.rust-overlay = {
