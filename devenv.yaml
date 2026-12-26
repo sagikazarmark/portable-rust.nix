@@ -1,0 +1,6 @@
+# yaml-language-server: $schema=https://devenv.sh/devenv.schema.json
+inputs:
+  portable-rust:
+    url: git+file:.
+  nixpkgs:
+    follows: portable-rust/nixpkgs

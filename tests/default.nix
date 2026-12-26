@@ -1,0 +1,166 @@
+{
+  pkgs,
+  portable-rust,
+  rust-overlay,
+}:
+let
+  inherit (pkgs) lib;
+  inherit (pkgs.stdenv.hostPlatform) system isDarwin;
+  inherit (portable-rust.lib) makePortableRustPlatform mkTarget targets;
+  rustToolchain = (rust-overlay.lib.mkRustBin { } pkgs).stable.latest.minimal;
+  portable = (makePortableRustPlatform { inherit pkgs; }).overrideScope (
+    _: _: {
+      inherit rustToolchain;
+    }
+  );
+  probe = {
+    pname = "portable-probe";
+    version = "0.1.0";
+    src = ./fixtures/probe;
+    cargoLock.lockFile = ./fixtures/probe/Cargo.lock;
+    buildFeatures = [ "probe" ];
+    buildNoDefaultFeatures = true;
+  };
+  build = args: portable.buildRustPackage (probe // args);
+  matrix = builtins.mapAttrs (_: target: {
+    binary = build { inherit target; };
+    module = build {
+      inherit target;
+      crateType = "cdylib";
+      installPath = "lib/extensions/probe.so";
+      # Empty RUSTFLAGS on Linux must not override musl's dynamic CRT setting.
+      RUSTFLAGS = lib.optional (target.os == "darwin") "-Clink-arg=-Wl,-install_name,probe.so";
+    };
+  }) targets;
+  native = matrix.${if isDarwin then system else "${system}-glibc"};
+  restricted = portable.forTarget {
+    inherit (native.module) target;
+    crateType = "cdylib";
+    allowedLibraries = [ ];
+  };
+  wrongKind = portable.forTarget { inherit (native.module) target; };
+  older = portable.forTarget {
+    target = mkTarget {
+      arch = "x86_64";
+      glibc = "2.12";
+    };
+  };
+  wrongArch = portable.forTarget { target = targets.aarch64-linux-glibc; };
+  # A frontend that invokes cargo directly needs Zig's driver, not the
+  # cargo-zigbuild subcommand. Exercise a non-default glibc ABI floor.
+  target = mkTarget {
+    arch = "aarch64";
+    glibc = "2.31";
+  };
+  direct = portable.forTarget {
+    inherit target;
+    extraTargets = [ "wasm32-unknown-unknown" ];
+  };
+  fails = x: !(builtins.tryEval x).success;
+  template = (import ../templates/default/flake.nix).outputs {
+    inherit portable-rust rust-overlay;
+    inherit (portable-rust.inputs) nixpkgs;
+  };
+in
+{
+  evaluation =
+    assert builtins.length (builtins.attrNames targets) == 6;
+    assert target.cargoTarget == "aarch64-unknown-linux-gnu.2.31";
+    assert direct.cargoTarget == "aarch64-unknown-linux-gnu";
+    assert (pkgs.callPackage ../. { }).targets == targets;
+    assert fails (mkTarget {
+      arch = "armv7";
+    });
+    assert fails (mkTarget {
+      arch = "aarch64";
+      os = "darwin";
+      libc = "musl";
+    });
+    assert fails (mkTarget {
+      arch = "x86_64";
+      glibc = "latest";
+    });
+    assert fails
+      (build {
+        inherit target;
+        crateType = "rlib";
+      }).drvPath;
+    assert fails
+      (build {
+        inherit target;
+        installPath = "../unowned";
+      }).drvPath;
+    assert fails
+      (build {
+        inherit target;
+        crateType = "cdylib";
+        bin = "foo";
+      }).drvPath;
+    assert fails (
+      portable.forTarget {
+        inherit target;
+        allowedLibraries = "all";
+      }
+    );
+    pkgs.runCommand "evaluate-portable-rust" { } "touch $out";
+  template = template.packages.${system}.x86_64-linux-musl;
+  linker = pkgs.rustPlatform.buildRustPackage (
+    probe
+    // direct.defaults
+    // direct.artifactAttrs { path = "$out/bin/probe"; }
+    // {
+      inherit (direct) env;
+      doCheck = false;
+      buildPhase = ''
+        export HOME="$TMPDIR/home"
+        mkdir -p "$HOME"
+        ${direct.preBuild}
+        cargo rustc --frozen --target ${direct.cargoTarget} --release --bin portable-probe \
+          --no-default-features --features probe
+      '';
+      installPhase = ''
+        install -Dm755 target/${target.rustTarget}/release/portable-probe "$out/bin/probe"
+      '';
+    }
+  );
+  # Copy actual bytes. GitHub's artifact transport doesn't preserve symlinks
+  # or executable bits. tests/runtime.sh restores the latter on the runner.
+  artifacts = pkgs.runCommand "portable-rust-artifacts" { allowedReferences = [ ]; } (
+    lib.concatMapAttrsStringSep "\n" (name: pair: ''
+      install -Dm755 ${pair.binary}/${pair.binary.installPath} "$out/${name}/probe"
+      install -Dm755 ${pair.module}/${pair.module.installPath} "$out/${name}/probe.so"
+    '') matrix
+  );
+  runtime = pkgs.runCommand "load-native-library" { } ''
+    ${pkgs.python3}/bin/python3 ${./load.py} ${native.module}/${native.module.installPath}
+    ${lib.optionalString (!isDarwin) ''
+      ${matrix."${system}-musl".binary}/bin/portable-probe | grep -Fx ${
+        targets."${system}-musl".rustTarget
+      }
+    ''}
+    touch "$out"
+  '';
+  validation = pkgs.runCommand "reject-incompatible-artifacts" { } ''
+    if ( ${restricted.checkArtifact "${native.module}/${native.module.installPath}"} ) 2>log; then
+      echo "The empty allowlist accepted a system dependency" >&2
+      exit 1
+    fi
+    grep -F 'unexpected library:' log
+    if ( ${wrongKind.checkArtifact "${native.module}/${native.module.installPath}"} ) 2>log; then
+      echo "Accepted a library as a binary" >&2
+      exit 1
+    fi
+    grep -Ei 'expected .*exec' log
+    if ( ${older.checkArtifact "${matrix.x86_64-linux-glibc.binary}/bin/portable-probe"} ) 2>log; then
+      echo "Accepted a binary that requires newer glibc symbols" >&2
+      exit 1
+    fi
+    grep -F 'incompatible glibc' log
+    if ( ${wrongArch.checkArtifact "${matrix.x86_64-linux-glibc.binary}/bin/portable-probe"} ) 2>log; then
+      echo "Accepted an x86_64 executable as ARM64" >&2
+      exit 1
+    fi
+    grep -F 'expected aarch64' log
+    touch "$out"
+  '';
+}

@@ -1,0 +1,12 @@
+[package]
+name = "portable-probe"
+version = "0.1.0"
+edition = "2021"
+
+[lib]
+crate-type = ["cdylib"]
+
+[features]
+default = ["unused"]
+unused = []
+probe = []

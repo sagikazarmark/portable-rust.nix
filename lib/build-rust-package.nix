@@ -1,0 +1,135 @@
+# Build one Cargo target, keeping buildRustPackage's vendoring and phase hooks.
+{
+  lib,
+  rustPlatform,
+  forTarget,
+}:
+lib.extendMkDerivation {
+  constructDrv = rustPlatform.buildRustPackage;
+  excludeDrvArgNames = [
+    "target"
+    "crateType"
+    "allowedLibraries"
+    "cargoPackage"
+    "bin"
+    "libName"
+    "installPath"
+  ];
+  extendDrvArgs =
+    _:
+    {
+      pname,
+      target,
+      crateType ? "bin",
+      allowedLibraries ? null,
+      cargoPackage ? pname,
+      bin ? cargoPackage,
+      libName ? lib.replaceStrings [ "-" ] [ "_" ] cargoPackage,
+      buildType ? "release",
+      cargoRoot ? null,
+      buildAndTestSubdir ? cargoRoot,
+      nativeBuildInputs ? [ ],
+      env ? { },
+      passthru ? { },
+      ...
+    }@args:
+    let
+      build = forTarget {
+        inherit target crateType allowedLibraries;
+        driver = "zigbuild";
+      };
+      library = crateType == "cdylib";
+      file = if library then "lib${libName}${target.sharedLibrary}" else bin;
+      profile =
+        if
+          builtins.elem buildType [
+            "dev"
+            "debug"
+          ]
+        then
+          "debug"
+        else
+          buildType;
+      source = "target/${target.rustTarget}/${profile}/${file}";
+      dest = args.installPath or (if library then "lib/${file}" else "bin/${file}");
+      select =
+        if library then
+          [ "--lib" ]
+        else
+          [
+            "--bin"
+            bin
+          ];
+    in
+    assert lib.assertMsg (
+      if library then !(args ? bin) else !(args ? libName)
+    ) "portable-rust: use bin for a binary and libName for a cdylib";
+    assert lib.assertMsg (
+      builtins.match "[a-zA-Z0-9_+.-]+(/[a-zA-Z0-9_+.-]+)*" dest != null
+      && !builtins.elem ".." (lib.splitString "/" dest)
+    ) "portable-rust: installPath must be relative to the output";
+    build.defaults
+    // build.artifactAttrs {
+      path = "$out/${dest}";
+      release = profile != "debug";
+      postFixup = args.postFixup or "";
+      postInstallCheck = args.postInstallCheck or "";
+    }
+    // {
+      inherit buildAndTestSubdir;
+      nativeBuildInputs = build.nativeBuildInputs ++ nativeBuildInputs;
+      env = build.env // env;
+      doCheck = args.doCheck or false;
+      buildPhase =
+        args.buildPhase or ''
+          export HOME="$TMPDIR/home"
+          mkdir -p "$HOME"
+          ${build.preBuild}
+          runHook preBuild
+          (
+            export CARGO_TARGET_DIR="$PWD/target"
+            ${lib.optionalString (buildAndTestSubdir != null) "cd ${lib.escapeShellArg buildAndTestSubdir}"}
+            flags=(--frozen -j "$NIX_BUILD_CORES" --target ${lib.escapeShellArg build.cargoTarget}
+              --package ${lib.escapeShellArg cargoPackage} ${lib.escapeShellArgs select})
+            if [[ "$cargoBuildType" != debug ]]; then
+              flags+=(--profile "$cargoBuildType")
+            fi
+            if [[ -n ''${cargoBuildNoDefaultFeatures:-} ]]; then
+              flags+=(--no-default-features)
+            fi
+            if [[ -n ''${cargoBuildFeatures:-} ]]; then
+              flags+=("--features=$(concatStringsSep "," cargoBuildFeatures)")
+            fi
+            ${lib.optionalString (build.rustflags != [ ]) ''
+              # Even an empty RUSTFLAGS (e.g. RUSTFLAGS = []) overrides
+              # Cargo target config. Append to whichever source Cargo reads.
+              if [[ -v CARGO_ENCODED_RUSTFLAGS ]]; then
+                ${lib.concatMapStringsSep "\n" (flag: ''
+                  if [[ -n $CARGO_ENCODED_RUSTFLAGS ]]; then
+                    CARGO_ENCODED_RUSTFLAGS+=$'\x1f'
+                  fi
+                  export CARGO_ENCODED_RUSTFLAGS+=${lib.escapeShellArg flag}
+                '') build.rustflags}
+              elif [[ -v RUSTFLAGS ]]; then
+                export RUSTFLAGS="$RUSTFLAGS ${lib.concatStringsSep " " build.rustflags}"
+              else
+                flags+=(${lib.escapeShellArg "--config=target.${target.rustTarget}.rustflags=${builtins.toJSON build.rustflags}"})
+              fi
+            ''}
+            concatTo flags cargoBuildFlags
+            cargo zigbuild "''${flags[@]}"
+          )
+          runHook postBuild
+        '';
+      installPhase =
+        args.installPhase or ''
+          runHook preInstall
+          install -Dm755 ${lib.escapeShellArg source} "$out/${dest}"
+          runHook postInstall
+        '';
+      passthru = passthru // {
+        inherit target crateType;
+        installPath = dest;
+      };
+    };
+}
