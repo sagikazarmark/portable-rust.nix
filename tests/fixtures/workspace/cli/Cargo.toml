@@ -1,0 +1,19 @@
+[package]
+name = "ledger-cli"
+version = "0.1.0"
+edition = "2021"
+
+[[bin]]
+name = "ledger"
+path = "src/main.rs"
+required-features = ["json"]
+
+[features]
+json = ["dep:serde", "dep:serde_json"]
+
+[dependencies]
+anyhow = "1"
+clap = { version = "4", features = ["derive"] }
+ledger-db = { path = "../db" }
+serde = { version = "1", features = ["derive"], optional = true }
+serde_json = { version = "1", optional = true }

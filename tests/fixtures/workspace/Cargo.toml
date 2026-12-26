@@ -1,0 +1,7 @@
+[workspace]
+members = ["cli", "db"]
+resolver = "2"
+
+[profile.dist]
+inherits = "release"
+opt-level = 1

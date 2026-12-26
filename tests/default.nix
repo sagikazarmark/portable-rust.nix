@@ -22,6 +22,8 @@ let
     buildNoDefaultFeatures = true;
   };
   build = args: portableRust.buildRustPackage (probe // args);
+  publish = system == "x86_64-linux";
+  workspace = import ./workspace.nix { inherit pkgs portableRust; };
   matrix = builtins.mapAttrs (_: target: {
     binary = build { inherit target; };
     module = build {
@@ -50,16 +52,11 @@ let
     };
   };
   wrongArch = portableRust.forTarget { target = targets.aarch64-linux-glibc; };
-  # A frontend that invokes cargo directly needs Zig's driver, not the
-  # cargo-zigbuild subcommand. Exercise a non-default glibc ABI floor.
   target = mkTarget {
     arch = "aarch64";
     glibc = "2.31";
   };
-  direct = portableRust.forTarget {
-    inherit target;
-    extraTargets = [ "wasm32-unknown-unknown" ];
-  };
+  direct = portableRust.forTarget { inherit target; };
   fails = x: !(builtins.tryEval x).success;
   template = (import ../templates/default/flake.nix).outputs {
     inherit portable-rust rust-overlay;
@@ -108,25 +105,6 @@ in
     );
     pkgs.runCommand "evaluate-portable-rust" { } "touch $out";
   template = template.packages.${system}.x86_64-linux-musl;
-  linker = pkgs.rustPlatform.buildRustPackage (
-    probe
-    // direct.defaults
-    // direct.artifactAttrs { path = "$out/bin/probe"; }
-    // {
-      inherit (direct) env;
-      doCheck = false;
-      buildPhase = ''
-        export HOME="$TMPDIR/home"
-        mkdir -p "$HOME"
-        ${direct.preBuild}
-        cargo rustc --frozen --target ${direct.cargoTarget} --release --bin portable-probe \
-          --no-default-features --features probe
-      '';
-      installPhase = ''
-        install -Dm755 target/${target.rustTarget}/release/portable-probe "$out/bin/probe"
-      '';
-    }
-  );
   # Copy actual bytes. GitHub's artifact transport doesn't preserve symlinks
   # or executable bits. tests/runtime.sh restores the latter on the runner.
   artifacts = pkgs.runCommand "portable-rust-artifacts" { allowedReferences = [ ]; } (
@@ -134,6 +112,11 @@ in
       install -Dm755 ${pair.binary}/${pair.binary.installPath} "$out/${name}/probe"
       install -Dm755 ${pair.module}/${pair.module.installPath} "$out/${name}/probe.so"
     '') matrix
+    + lib.optionalString publish (
+      lib.concatMapAttrsStringSep "\n" (name: app: ''
+        install -Dm755 ${app}/${app.installPath} "$out/${name}/ledger"
+      '') workspace.apps
+    )
   );
   runtime = pkgs.runCommand "load-native-library" { } ''
     ${pkgs.python3}/bin/python3 ${./load.py} ${native.module}/${native.module.installPath}
@@ -167,4 +150,18 @@ in
     grep -F 'expected aarch64' log
     touch "$out"
   '';
+}
+// import ./linker.nix {
+  inherit
+    pkgs
+    portableRust
+    probe
+    target
+    ;
+  nativeTarget = native.binary.target;
+}
+// import ./options.nix { inherit pkgs portableRust probe; }
+// lib.optionalAttrs publish {
+  inherit (workspace) reproducibility macosDeployment;
+  php = import ./php.nix { inherit pkgs portableRust; };
 }

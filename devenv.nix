@@ -14,7 +14,7 @@
     treefmt --ci
     actionlint .github/workflows/*.yaml .depot/workflows/*.yaml
     shellcheck tests/*.sh
-    rustfmt --edition 2021 --check tests/fixtures/probe/{build.rs,src/*.rs} templates/default/src/*.rs
+    git ls-files -z '*.rs' | xargs -0 rustfmt --edition 2021 --check
     statix check .
     deadnix --fail .
   '';
