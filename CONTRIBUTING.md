@@ -23,11 +23,12 @@ and add them to Git before running Nix.
 
 ## Runtime tests
 
-GitHub Actions builds on x86_64 Linux, ARM64 Linux and ARM64 macOS. Depot CI
-builds on both Linux architectures. Fresh runners download the x86_64 Linux
+GitHub Actions and Depot CI build on x86_64 Linux, ARM64 Linux and ARM64
+macOS. Fresh runners on all three platforms download the x86_64 Linux
 build's binaries and libraries and run `bash tests/runtime.sh dist` without
-installing Nix. Linux runners also use Docker to load the musl library in
-Alpine. GitHub Actions checks signatures and runs both macOS architectures.
+installing Nix. GitHub Actions also runs the probes on Intel macOS.
+Linux runners use Docker to load the musl library in Alpine. macOS runners
+verify both signatures before running the binary and loading the library.
 
 To reproduce the runtime test on a matching machine:
 
