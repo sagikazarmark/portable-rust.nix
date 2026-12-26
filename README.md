@@ -31,23 +31,23 @@ your flake inputs. With `pkgs` for the **build machine**:
 ```nix
 { pkgs, portable-rust }:
 let
-  portable = portable-rust.lib.makePortableRustPlatform {
+  portableRust = portable-rust.lib.makePortableRustPlatform {
     inherit pkgs;
     rustToolchain = (portable-rust.inputs.rust-overlay.lib.mkRustBin { } pkgs).stable.latest.minimal;
   };
 in
-portable.buildRustPackage {
+portableRust.buildRustPackage {
   pname = "my-cli";
   version = "1.0.0";
   src = ./.;
   cargoLock.lockFile = ./Cargo.lock;
-  target = portable.targets.aarch64-linux-glibc;
+  target = portableRust.targets.aarch64-linux-glibc;
 }
 ```
 
 The [template](templates/default/flake.nix) shows the overlay interface:
 `pkgs.portableRustPlatform` and `pkgs.buildPortableRustPackage`. For a custom
-ABI floor use `portable.mkTarget { arch = "aarch64"; glibc = "2.31"; }`.
+ABI floor use `portableRust.mkTarget { arch = "aarch64"; glibc = "2.31"; }`.
 
 For a Rust library declaring `crate-type = ["cdylib"]`, set
 `crateType = "cdylib";`. The result is `lib/lib<name>.so` or
@@ -68,7 +68,6 @@ macOS signatures are ad hoc; developer signing and notarization are separate.
 
 See the [API guide](docs/api.md) for customizing dependencies, building a PHP
 extension and using `forTarget` with a frontend that invokes Cargo itself.
-See [Contributing](CONTRIBUTING.md) to run the test matrix locally.
 
 ## License
 

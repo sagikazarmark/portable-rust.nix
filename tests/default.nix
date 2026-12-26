@@ -8,7 +8,7 @@ let
   inherit (pkgs.stdenv.hostPlatform) system isDarwin;
   inherit (portable-rust.lib) makePortableRustPlatform mkTarget targets;
   rustToolchain = (rust-overlay.lib.mkRustBin { } pkgs).stable.latest.minimal;
-  portable = (makePortableRustPlatform { inherit pkgs; }).overrideScope (
+  portableRust = (makePortableRustPlatform { inherit pkgs; }).overrideScope (
     _: _: {
       inherit rustToolchain;
     }
@@ -21,7 +21,7 @@ let
     buildFeatures = [ "probe" ];
     buildNoDefaultFeatures = true;
   };
-  build = args: portable.buildRustPackage (probe // args);
+  build = args: portableRust.buildRustPackage (probe // args);
   matrix = builtins.mapAttrs (_: target: {
     binary = build { inherit target; };
     module = build {
@@ -37,26 +37,26 @@ let
     };
   }) targets;
   native = matrix.${if isDarwin then system else "${system}-glibc"};
-  restricted = portable.forTarget {
+  restricted = portableRust.forTarget {
     inherit (native.module) target;
     crateType = "cdylib";
     allowedLibraries = [ ];
   };
-  wrongKind = portable.forTarget { inherit (native.module) target; };
-  older = portable.forTarget {
+  wrongKind = portableRust.forTarget { inherit (native.module) target; };
+  older = portableRust.forTarget {
     target = mkTarget {
       arch = "x86_64";
       glibc = "2.12";
     };
   };
-  wrongArch = portable.forTarget { target = targets.aarch64-linux-glibc; };
+  wrongArch = portableRust.forTarget { target = targets.aarch64-linux-glibc; };
   # A frontend that invokes cargo directly needs Zig's driver, not the
   # cargo-zigbuild subcommand. Exercise a non-default glibc ABI floor.
   target = mkTarget {
     arch = "aarch64";
     glibc = "2.31";
   };
-  direct = portable.forTarget {
+  direct = portableRust.forTarget {
     inherit target;
     extraTargets = [ "wasm32-unknown-unknown" ];
   };
@@ -101,7 +101,7 @@ in
         bin = "foo";
       }).drvPath;
     assert fails (
-      portable.forTarget {
+      portableRust.forTarget {
         inherit target;
         allowedLibraries = "all";
       }

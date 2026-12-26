@@ -6,11 +6,11 @@ target definitions, Zig version and installed-artifact checks.
 
 ```nix
 let
-  portable = portable-rust.lib.makePortableRustPlatform { inherit pkgs rustToolchain; };
+  portableRust = portable-rust.lib.makePortableRustPlatform { inherit pkgs rustToolchain; };
 in
-portable.buildRustPackage {
+portableRust.buildRustPackage {
   inherit pname version src cargoLock;
-  target = portable.targets.aarch64-linux-musl;
+  target = portableRust.targets.aarch64-linux-musl;
 }
 ```
 
@@ -21,7 +21,7 @@ Nixpkgs builder. `rustToolchain` supplies the actual `cargo` and `rustc`; it
 defaults to rust-overlay's stable minimal toolchain if `pkgs.rust-bin` exists.
 Toolchains without a `targets` override must already contain the target stdlib.
 The result is a Nixpkgs scope. For example, use
-`portable.overrideScope (_: _: { zig = myZig; })` to change Zig for both
+`portableRust.overrideScope (_: _: { zig = myZig; })` to change Zig for both
 the Cargo builder and the low-level linker setup.
 
 ## What belongs here?
@@ -60,13 +60,13 @@ For example, given an ext-php-rs project and `phpPlatform` from ext-php-rs.nix:
 
 ```nix
 let
-  target = portable.targets.x86_64-linux-glibc;
+  target = portableRust.targets.x86_64-linux-glibc;
   headers = phpPlatform.mkPhpHeaders {
     inherit php target;
     ztsSupport = false;
   };
 in
-portable.buildRustPackage {
+portableRust.buildRustPackage {
   inherit pname version src cargoLock target;
   crateType = "cdylib";
   installPath = "lib/php/extensions/${pname}.so";
