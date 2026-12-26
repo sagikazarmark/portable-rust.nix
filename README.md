@@ -1,7 +1,7 @@
 # portable-rust.nix
 
 [![CI](https://img.shields.io/github/actions/workflow/status/sagikazarmark/portable-rust.nix/ci.yaml?style=flat-square)](https://github.com/sagikazarmark/portable-rust.nix/actions/workflows/ci.yaml)
-[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/sagikazarmark/portable-rust.nix/badge)](https://scorecard.dev/viewer/?uri=github.com/sagikazarmark/portable-rust.nix)
+[![OpenSSF Scorecard](https://api.securityscorecards.dev/projects/github.com/sagikazarmark/portable-rust.nix/badge?style=flat-square)](https://securityscorecards.dev/viewer/?uri=github.com/sagikazarmark/portable-rust.nix)
 
 Build Rust binaries and shared libraries with Nix. Run them anywhere without Nix.
 
