@@ -30,6 +30,10 @@ let
       installPath = "lib/extensions/probe.so";
       # Empty RUSTFLAGS on Linux must not override musl's dynamic CRT setting.
       RUSTFLAGS = lib.optional (target.os == "darwin") "-Clink-arg=-Wl,-install_name,probe.so";
+      # Reproduce Darwin stdenv's build-host defaults even on Linux.
+      postConfigure = lib.optionalString (target.os == "darwin" && !isDarwin) ''
+        export MACOSX_DEPLOYMENT_TARGET=14.0 SDKROOT=/invalid/host-sdk
+      '';
     };
   }) targets;
   native = matrix.${if isDarwin then system else "${system}-glibc"};

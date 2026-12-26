@@ -132,14 +132,16 @@ let
         __CARGO_TEST_CHANNEL_OVERRIDE_DO_NOT_USE_THIS = "nightly";
         CARGO_UNSTABLE_TARGET_APPLIES_TO_HOST = "true";
         CARGO_TARGET_APPLIES_TO_HOST = "false";
-      }
-      // lib.optionalAttrs darwin {
-        SDKROOT = apple-sdk.src;
-        MACOSX_DEPLOYMENT_TARGET = target.macos;
       };
       preBuild = ''
         export PATH="${toolchain}/bin:$PATH" RUSTC="${toolchain}/bin/rustc"
         export ZIG_GLOBAL_CACHE_DIR="$TMPDIR/zig-cache"
+        ${lib.optionalString darwin ''
+          # Darwin stdenv sets these during setup, overriding derivation env.
+          # Select the target SDK and deployment floor after those hooks.
+          export SDKROOT=${apple-sdk.src}
+          export MACOSX_DEPLOYMENT_TARGET=${lib.escapeShellArg target.macos}
+        ''}
         for triple in ${lib.escapeShellArgs targets}; do
           stdlib=("$(rustc --target "$triple" --print target-libdir)"/libstd-*.rlib)
           if [[ ! -f "''${stdlib[0]}" ]]; then

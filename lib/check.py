@@ -45,8 +45,9 @@ if target["os"] == "darwin":
     require(re.search(rf"MH_MAGIC_64\s+{cpu}\s+.*\b{kind}\b", headers, re.I), f"expected {cpu} {kind}")
     require("/nix/store/" not in headers, "Nix store in Mach-O load commands")
     minimum = re.search(r"\bminos\s+([\d.]+)", headers)
-    require(minimum and version(minimum[1]) <= version(target["macos"]),
-            f"missing or incompatible minimum macOS (expected {target['macos']})")
+    require(minimum, "missing minimum macOS version")
+    require(version(minimum[1]) <= version(target["macos"]),
+            f"minimum macOS {minimum[1]} exceeds requested {target['macos']}")
     # --dylibs-used lists a dylib's own install name first (LC_ID_DYLIB).
     lines = inspect("llvm-objdump", "--macho", "--dylibs-used").splitlines()
     libraries = {line.strip().split(" (compatibility version")[0]
