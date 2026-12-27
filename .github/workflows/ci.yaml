@@ -33,11 +33,18 @@ jobs:
         with:
           # Use the release flake and its cache instead of the runner's moving nixpkgs.
           devenv-version: "2.4.0"
-          cachix-cache: ${{ vars.CACHIX_CACHE }}
-          cachix-auth-token: ${{ github.event_name != 'pull_request' && secrets.CACHIX_AUTH_TOKEN || '' }}
-          cachix-skip-push: ${{ github.event_name == 'pull_request' }}
+          cachix-caches: ${{ vars.CACHIX_CACHE }}
 
-      - name: Build and check all six targets
+      - name: Cache builds without redistributing the Microsoft SDK or CRT
+        if: github.event_name != 'pull_request' && vars.CACHIX_CACHE != ''
+        uses: cachix/cachix-action@982fc1dcbd6f7b2fc2fffb14df5755bd482f4a1d # v18.0.0
+        with:
+          name: ${{ vars.CACHIX_CACHE }}
+          authToken: ${{ secrets.CACHIX_AUTH_TOKEN }}
+          skipAddingSubstituter: true
+          pushFilter: '-xwin-(downloads|sdk)-|-VisualStudio[.].*chman$'
+
+      - name: Build and check all targets
         run: devenv build
 
       - name: Check that releases reject Nix store references
@@ -89,7 +96,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        runner: [ubuntu-latest, ubuntu-24.04-arm, macos-latest, macos-15-intel]
+        runner: [ubuntu-latest, ubuntu-24.04-arm, macos-latest, macos-15-intel, windows-2022]
 
     steps:
       - name: Checkout repository
@@ -104,4 +111,14 @@ jobs:
           path: dist
 
       - name: Run the binaries and load the shared libraries
+        if: runner.os != 'Windows'
         run: bash tests/runtime.sh dist
+
+      - name: Run the MSVC binaries and load the DLL
+        if: runner.os == 'Windows'
+        shell: pwsh
+        working-directory: dist/x86_64-windows-msvc
+        run: |
+          if ((.\probe.exe) -ne 'x86_64-pc-windows-msvc') { throw 'Wrong target' }
+          if ((.\ledger.exe --account 'cash box' 17 25) -ne '{"account":"cash box","balance":42}') { throw 'Unexpected balance' }
+          python ../../tests/load.py probe.dll
