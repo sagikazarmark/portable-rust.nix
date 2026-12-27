@@ -13,7 +13,7 @@ let
     let
       direct = portableRust.forTarget args;
       library = direct.crateType == "cdylib";
-      file = if library then "libportable_probe.so" else "portable-probe";
+      file = if library then "libportable_probe.so" else "portable-probe${args.target.executable}";
     in
     pkgs.rustPlatform.buildRustPackage (
       probe
@@ -46,6 +46,7 @@ in
     target = portableRust.targets.aarch64-linux-musl;
     crateType = "cdylib";
   };
+  linkerWindows = build { target = portableRust.targets.x86_64-windows-msvc; };
 }
 // pkgs.lib.optionalAttrs (nativeTarget.rustTarget != target.rustTarget) {
   linkerNative = build { target = nativeTarget; };

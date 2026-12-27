@@ -36,11 +36,18 @@ jobs:
         uses: sagikazarmark/setup-devenv@c36f9e57ca50ee1a6dad1a05a1a684e321f8096a # v0.3.0
         with:
           devenv-version: "2.4.0"
-          cachix-cache: ${{ vars.CACHIX_CACHE }}
-          cachix-auth-token: ${{ github.event_name != 'pull_request' && secrets.CACHIX_AUTH_TOKEN || '' }}
-          cachix-skip-push: ${{ github.event_name == 'pull_request' }}
+          cachix-caches: ${{ vars.CACHIX_CACHE }}
 
-      - name: Build and check all six targets
+      - name: Cache builds without redistributing the Microsoft SDK or CRT
+        if: github.event_name != 'pull_request' && vars.CACHIX_CACHE != ''
+        uses: cachix/cachix-action@982fc1dcbd6f7b2fc2fffb14df5755bd482f4a1d # v18.0.0
+        with:
+          name: ${{ vars.CACHIX_CACHE }}
+          authToken: ${{ secrets.CACHIX_AUTH_TOKEN }}
+          skipAddingSubstituter: true
+          pushFilter: '-xwin-(downloads|sdk)-|-VisualStudio[.].*chman$'
+
+      - name: Build and check all targets
         run: devenv build
 
       - name: Check that releases reject Nix store references

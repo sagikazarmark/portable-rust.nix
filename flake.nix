@@ -29,7 +29,7 @@
       formatter = eachSystem (system: nixpkgs.legacyPackages.${system}.nixfmt-tree);
       templates.default = {
         path = ./templates/default;
-        description = "Build a Rust executable for Linux and macOS";
+        description = "Build a Rust executable for Linux, macOS and Windows";
       };
       checks = eachSystem (
         system:

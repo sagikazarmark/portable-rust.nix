@@ -7,6 +7,9 @@
   rust-bin ? null,
   zig,
   cargo-zigbuild,
+  cargo-xwin,
+  windowsSdk,
+  llvmPackages,
   fetchFromGitHub,
   apple-sdk,
   llvm,
@@ -70,10 +73,9 @@ let
       "bin"
       "cdylib"
     ]) "portable-rust: crateType must be bin or cdylib";
-    assert lib.assertMsg (builtins.elem driver [
-      "linker"
-      "zigbuild"
-    ]) "portable-rust: driver must be linker or zigbuild";
+    assert lib.assertMsg (
+      driver == "linker" || driver == target.cargoDriver
+    ) "portable-rust: unsupported driver ${driver} for ${target.name}";
     assert lib.assertMsg (
       allowedLibraries == null
       || (builtins.isList allowedLibraries && lib.all builtins.isString allowedLibraries)
@@ -87,6 +89,7 @@ let
       targets = lib.unique ([ rustTarget ] ++ extraTargets);
       toolchain = toolchainFor targets;
       darwin = target.os == "darwin";
+      windows = target.os == "windows";
       suffix = lib.replaceStrings [ "-" ] [ "_" ] rustTarget;
       # Use cargo-zigbuild's compiler driver directly. This preserves the
       # caller's cargo rustc command, including any workspace/linker wrappers.
@@ -97,17 +100,28 @@ let
         '';
       cc = compiler "cc";
       ar = writeShellScript "zig-ar" ''exec ${lib.getExe zig} ar "$@"'';
-      clang = lib.findFirst (
-        p: lib.getName p == "clang"
-      ) (throw "portable-rust: cannot find Zig's libclang") zig.buildInputs;
+      clang =
+        if windows then
+          llvmPackages.libclang
+        else
+          lib.findFirst (
+            p: lib.getName p == "clang"
+          ) (throw "portable-rust: cannot find Zig's libclang") zig.buildInputs;
     in
     {
       inherit toolchain target crateType;
       # Use the versioned triple only with cargo-zigbuild. Cargo itself and
       # the directory under target/ always use rustc's unversioned triple.
       cargoTarget = if direct then rustTarget else target.cargoTarget;
-      nativeBuildInputs = lib.optional (!direct) zigbuild;
-      rustflags = lib.optional dynamicMusl "-Ctarget-feature=-crt-static";
+      nativeBuildInputs = lib.optional (!direct) (if windows then cargo-xwin else zigbuild);
+      rustflags =
+        lib.optional dynamicMusl "-Ctarget-feature=-crt-static"
+        ++ lib.optionals windows [
+          "-Ctarget-feature=+crt-static"
+          "-Clink-arg=/Brepro"
+          # Don't emit build-local PDB paths or request Microsoft's CRT PDBs.
+          "-Clink-arg=/debug:none"
+        ];
       defaults = {
         dontCargoUseSystemLibs = true;
         dontPatchELF = true;
@@ -118,11 +132,31 @@ let
         # Zig's input is the dev output; the shared library is in lib.
         LIBCLANG_PATH = "${clang.lib or clang}/lib";
       }
-      // lib.optionalAttrs direct {
+      // lib.optionalAttrs (direct && !windows) {
         "CARGO_TARGET_${lib.toUpper suffix}_LINKER" = cc;
         "CC_${suffix}" = cc;
         "CXX_${suffix}" = compiler "c++";
         "AR_${suffix}" = ar;
+      }
+      // lib.optionalAttrs (direct && windows) {
+        "CARGO_TARGET_${lib.toUpper suffix}_LINKER" = "${llvmPackages.lld}/bin/lld-link";
+        "CC_${suffix}" = "${llvmPackages.clang-unwrapped}/bin/clang-cl";
+        "CXX_${suffix}" = "${llvmPackages.clang-unwrapped}/bin/clang-cl";
+        "AR_${suffix}" = "${llvm}/bin/llvm-lib";
+        "CFLAGS_${suffix}" = "--target=${rustTarget}";
+        "CXXFLAGS_${suffix}" = "--target=${rustTarget} /EHsc";
+        INCLUDE = lib.concatMapStringsSep ";" (dir: "${windowsSdk}/${dir}") [
+          "crt/include"
+          "sdk/include/ucrt"
+          "sdk/include/um"
+          "sdk/include/shared"
+          "sdk/include/winrt"
+        ];
+        LIB = lib.concatMapStringsSep ";" (dir: "${windowsSdk}/${dir}/${target.arch}") [
+          "crt/lib"
+          "sdk/lib/um"
+          "sdk/lib/ucrt"
+        ];
       }
       // lib.optionalAttrs (!sameTriple) {
         # Project .cargo/config.toml can name a non-Nix linker for the
@@ -138,7 +172,22 @@ let
       };
       preBuild = ''
         export PATH="${toolchain}/bin:$PATH" RUSTC="${toolchain}/bin/rustc"
-        export ZIG_GLOBAL_CACHE_DIR="$TMPDIR/zig-cache"
+        ${lib.optionalString (!windows) ''export ZIG_GLOBAL_CACHE_DIR="$TMPDIR/zig-cache"''}
+        ${lib.optionalString (windows && !direct) ''
+          export PATH="$PATH:${
+            lib.makeBinPath [
+              llvmPackages.clang-unwrapped
+              llvmPackages.lld
+              llvm
+            ]
+          }"
+          # cargo-xwin writes CMake files beside the cache. Only the SDK
+          # and CRT trees are read-only; DONE records the installed arches.
+          export XWIN_CACHE_DIR="$TMPDIR/cargo-xwin" XWIN_ARCH=${target.arch}
+          mkdir -p "$XWIN_CACHE_DIR/xwin"
+          ln -s ${windowsSdk}/{crt,sdk} "$XWIN_CACHE_DIR/xwin/"
+          echo "$XWIN_ARCH" > "$XWIN_CACHE_DIR/xwin/DONE"
+        ''}
         ${lib.optionalString darwin ''
           # Darwin stdenv sets these during setup, overriding derivation env.
           # Select the target SDK and deployment floor after those hooks.

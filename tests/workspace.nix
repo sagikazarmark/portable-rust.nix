@@ -39,6 +39,7 @@ let
       }
     );
     aarch64-darwin = buildRustPackage (locked // { target = darwin; });
+    x86_64-windows-msvc = buildRustPackage (locked // { target = targets.x86_64-windows-msvc; });
   };
   # A distinct derivation forces a second build with a different output path.
   # Keep the vendor layout identical: Rust embeds it in panic locations.

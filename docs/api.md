@@ -2,7 +2,7 @@
 
 Use `buildRustPackage` when Cargo can drive the build. Use `forTarget` when
 a frontend needs to run Cargo itself. Both use the same Rust toolchain,
-target definitions, Zig version and installed-artifact checks.
+target definitions, platform tools and installed-artifact checks.
 
 ```nix
 let
@@ -41,7 +41,8 @@ project still has its own implementation.
 ## Cargo builder
 
 `buildRustPackage` extends `rustPlatform.buildRustPackage`. It builds one
-artifact with `cargo zigbuild --frozen`. It accepts the usual vendoring inputs,
+artifact with `cargo zigbuild --frozen` or `cargo xwin build --frozen` on
+Windows targets. It accepts the usual vendoring inputs,
 `buildAndTestSubdir`, `buildType`, `buildFeatures`, `buildNoDefaultFeatures`,
 `cargoBuildFlags` and phase hooks. `doCheck` defaults to false because the
 target may not run on the build machine.
@@ -53,7 +54,7 @@ target may not run on the build machine.
 | `crateType` | `"bin"` or set `"cdylib"` for a crate declaring that type in `Cargo.toml` |
 | `bin` | Cargo package name (binary only) |
 | `libName` | Cargo package name with hyphens replaced by underscores (cdylib only) |
-| `installPath` | `bin/<bin>` or `lib/lib<libName>.so` (`.dylib` on Darwin), relative to `$out` |
+| `installPath` | `bin/<bin>` or `lib/lib<libName>.so` (`.dylib` on Darwin); `bin/<bin>.exe` or `lib/<libName>.dll` on Windows, relative to `$out` |
 | `allowedLibraries` | `null` selects platform defaults; a list of shell-style patterns **replaces** them |
 
 For example, given an ext-php-rs project and `phpPlatform` from ext-php-rs.nix:
@@ -80,6 +81,28 @@ portableRust.buildRustPackage {
 }
 ```
 
+## Windows builds
+
+Select `target = portableRust.targets.x86_64-windows-msvc;` or use
+`portableRust.mkTarget { arch = "x86_64"; os = "windows"; }`. Both select
+Rust's `x86_64-pc-windows-msvc` standard library. Pass Cargo names without
+extensions to `bin` and `libName`. A custom `installPath` is used verbatim.
+
+Building this target (including the flake checks) invokes `xwin` with
+`--accept-license`. Review the [Microsoft license](https://go.microsoft.com/fwlink/?LinkId=2086102)
+before building. Nix fetches the pinned Visual Studio manifest and verifies
+the SDK and CRT downloads by hash. Extraction and Cargo builds run offline.
+Exclude `xwin-downloads-*` and `xwin-sdk-*` from shared binary caches.
+To supply an existing `xwin splat` tree containing `crt/` and `sdk/`, use
+`portableRust.overrideScope (_: _: { windowsSdk = mySdk; })`.
+
+The builder uses `clang-cl` for native code and `lld-link` for linking.
+It requests a static CRT and checks the PE32+ architecture, EXE/DLL type
+and imported DLLs. The default allowlist covers common Windows system DLLs;
+`allowedLibraries` replaces it and matches case-insensitively on Windows.
+For example, a library using an additional Windows API may need to add its
+DLL alongside `kernel32.dll`, `ntdll.dll` and `api-ms-win-core-*.dll`.
+
 ## Custom frontends
 
 `forTarget` takes `target`, optional `crateType` and `allowedLibraries`,
@@ -88,19 +111,22 @@ libraries, e.g. Wasm). It returns:
 
 - `defaults`, `env`, `nativeBuildInputs`: merge with the caller's derivation.
 - `toolchain`, `preBuild`: create a writable `HOME`, then run `preBuild` to
-  activate Rust, check the standard libraries and set the Zig cache directory.
+  activate Rust, check the standard libraries and prepare the selected driver.
 - `cargoTarget`, `rustflags`: pass these to the frontend. The `linker` driver
   configures the target-specific linker and C tools, leaving Cargo invocation
   to the caller. `zigbuild` supplies the Cargo subcommand and the versioned
-  target. For musl cdylibs, apply `-Ctarget-feature=-crt-static` to target crates.
+  target. On Windows, use `linker` for plain Cargo or `xwin` for `cargo xwin build`.
+  Apply `rustflags` to target crates, including the static CRT setting on
+  Windows and `-Ctarget-feature=-crt-static` for musl cdylibs.
 - `artifactAttrs { path = "$out/server"; release = true; }`: merge the result
   into the derivation. Pass existing `postFixup` and `postInstallCheck` hooks
   to compose them. For custom phases use `stripDebug path` and `checkArtifact path`
   directly.
 
 `mkTarget` distinguishes `rustTarget` (stdlib and Cargo output directory),
-`cargoTarget` (zigbuild), `zigTarget` (Zig with ABI floor) and `configureHost`
-(Autoconf). `sharedLibrary` is the target's `.so` or `.dylib` suffix.
+`cargoTarget` (Cargo driver), `zigTarget` (Zig with ABI floor, `null` on Windows)
+and `configureHost` (Autoconf). `executable` and `sharedLibrary` are filename
+suffixes. `libraryPrefix` is empty on Windows and `lib` elsewhere.
 
 Release builds remove debug paths, renew ad hoc Mach-O signatures and reject
 Nix store references. Checks inspect CPU, artifact kind and runtime libraries,

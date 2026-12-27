@@ -5,7 +5,7 @@
 
 Build Rust binaries and shared libraries with Nix. Run them anywhere without Nix.
 
-Use Zig to cross-compile for Linux and macOS from Linux (x86_64 or ARM64)
+Cross-compile for Linux, macOS and Windows from Linux (x86_64 or ARM64)
 or macOS (ARM64).
 
 ## Try it
@@ -23,6 +23,12 @@ to select a different CPU, OS or C library:
 | Linux, glibc 2.28+ | `x86_64-linux-glibc` | `aarch64-linux-glibc` |
 | Linux, musl | `x86_64-linux-musl` | `aarch64-linux-musl` |
 | macOS 11.0+ | `x86_64-darwin` | `aarch64-darwin` |
+| Windows, MSVC | `x86_64-windows-msvc` | — |
+
+For Windows, `nix build .#x86_64-windows-msvc` produces `result/bin/hello.exe`
+with the MSVC runtime linked statically. Building this target uses `xwin`
+with `--accept-license` for the [Microsoft SDK and CRT](https://go.microsoft.com/fwlink/?LinkId=2086102).
+See [Windows builds](docs/api.md#windows-builds) for SDK and cache details.
 
 ## Existing Cargo project
 
@@ -51,14 +57,15 @@ The [template](templates/default/flake.nix) shows the overlay interface:
 ABI floor use `portableRust.mkTarget { arch = "aarch64"; glibc = "2.31"; }`.
 
 For a Rust library declaring `crate-type = ["cdylib"]`, set
-`crateType = "cdylib";`. The result is `lib/lib<name>.so` or
-`lib/lib<name>.dylib`. A musl shared library loads in a musl process.
+`crateType = "cdylib";`. The result is `lib/lib<name>.so`, `lib/lib<name>.dylib`
+or `lib/<name>.dll`. A musl shared library loads in a musl process.
 
 ## How it works
 
 Nixpkgs' `rustPlatform.buildRustPackage` vendors dependencies and runs the
-build offline. Rust supplies the target standard library, Zig supplies the
-compiler and linker, and LLVM inspects the final artifact. Release outputs
+build offline. Rust supplies the target standard library. Linux and macOS
+use `cargo-zigbuild`; Windows uses `cargo-xwin`, Clang and LLD.
+LLVM inspects the final artifact. Release outputs
 must have no Nix store references. The checks enforce the CPU, loader,
 shared libraries and requested ABI floor. They cannot detect dependencies
 opened dynamically by your application; test on the systems you support.

@@ -35,10 +35,18 @@ lib.extendMkDerivation {
     let
       build = forTarget {
         inherit target crateType allowedLibraries;
-        driver = "zigbuild";
+        driver = target.cargoDriver;
       };
+      windows = target.cargoDriver == "xwin";
+      targetFlags = "CARGO_TARGET_${
+        lib.toUpper (lib.replaceStrings [ "-" ] [ "_" ] target.rustTarget)
+      }_RUSTFLAGS";
       library = crateType == "cdylib";
-      file = if library then "lib${libName}${target.sharedLibrary}" else bin;
+      file =
+        if library then
+          "${target.libraryPrefix}${libName}${target.sharedLibrary}"
+        else
+          "${bin}${target.executable}";
       profile =
         if
           builtins.elem buildType [
@@ -118,11 +126,18 @@ lib.extendMkDerivation {
               elif [[ -v RUSTFLAGS ]]; then
                 export RUSTFLAGS="$RUSTFLAGS ${lib.concatStringsSep " " build.rustflags}"
               else
-                flags+=(${lib.escapeShellArg "--config=target.${target.rustTarget}.rustflags=${builtins.toJSON build.rustflags}"})
+                ${
+                  if windows then
+                    # xwin needs to see +crt-static before Cargo reads --config
+                    # to select the matching CMake runtime and UCRT libraries.
+                    ''export ${targetFlags}+=" ${lib.concatStringsSep " " build.rustflags}"''
+                  else
+                    "flags+=(${lib.escapeShellArg "--config=target.${target.rustTarget}.rustflags=${builtins.toJSON build.rustflags}"})"
+                }
               fi
             ''}
             concatTo flags cargoBuildFlags
-            cargo zigbuild "''${flags[@]}"
+            cargo ${if windows then "xwin build" else "zigbuild"} "''${flags[@]}"
           )
           runHook postBuild
         '';

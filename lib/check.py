@@ -32,12 +32,28 @@ def check_libraries(libraries, defaults):
     allowed = policy["allowedLibraries"]
     if allowed is None:
         allowed = defaults
+    if target["os"] == "windows":
+        allowed = [pattern.lower() for pattern in allowed]
     for name in sorted(libraries):
-        require(any(fnmatchcase(name, pattern) for pattern in allowed),
+        key = name.lower() if target["os"] == "windows" else name
+        require(any(fnmatchcase(key, pattern) for pattern in allowed),
                 f"unexpected library: {name}")
 
 
-if target["os"] == "darwin":
+if target["os"] == "windows":
+    headers = inspect("llvm-readobj", "--file-headers", "--coff-imports")
+    require("Machine: IMAGE_FILE_MACHINE_AMD64" in headers and "Magic: 0x20B" in headers,
+            f"expected {arch} PE32+")
+    kind = "DLL" if library else "executable"
+    require("IMAGE_FILE_EXECUTABLE_IMAGE" in headers and ("IMAGE_FILE_DLL" in headers) == library,
+            f"expected a Windows {kind}")
+    libraries = set(re.findall(r"^\s+Name: (.+)$", headers, re.M))
+    check_libraries(libraries, [
+        "advapi32.dll", "api-ms-win-core-*.dll", "bcrypt.dll", "bcryptprimitives.dll", "crypt32.dll",
+        "kernel32.dll", "ntdll.dll", "ole32.dll", "oleaut32.dll", "secur32.dll",
+        "shell32.dll", "user32.dll", "userenv.dll", "ws2_32.dll",
+    ])
+elif target["os"] == "darwin":
     cpu = "arm64" if arch == "aarch64" else "x86_64"
     # The first line is the input filename (itself in the store).
     headers = inspect("llvm-objdump", "--macho", "--private-headers").partition("\n")[2]
