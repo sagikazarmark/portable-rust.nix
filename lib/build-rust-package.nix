@@ -3,6 +3,7 @@
   lib,
   rustPlatform,
   forTarget,
+  python3,
 }:
 lib.extendMkDerivation {
   constructDrv = rustPlatform.buildRustPackage;
@@ -41,6 +42,20 @@ lib.extendMkDerivation {
       targetFlags = "CARGO_TARGET_${
         lib.toUpper (lib.replaceStrings [ "-" ] [ "_" ] target.rustTarget)
       }_RUSTFLAGS";
+      # Cargo gives encoded flags precedence over xwin's target rustflags.
+      # A target array merges with xwin's flags and preserves spaces inside
+      # individual arguments, which a conversion to RUSTFLAGS would lose.
+      xwinEncodedFlags = ''
+        if [[ -n $CARGO_ENCODED_RUSTFLAGS ]]; then
+          callerFlags=$(${python3}/bin/python3 -c '
+        import json, os
+        print(json.dumps(os.environ["CARGO_ENCODED_RUSTFLAGS"].split("\x1f"), ensure_ascii=False))
+        ')
+          flags+=("--config=target.${target.rustTarget}.rustflags=$callerFlags")
+        fi
+        unset CARGO_ENCODED_RUSTFLAGS
+        export RUSTFLAGS=${lib.escapeShellArg (lib.concatStringsSep " " build.rustflags)}
+      '';
       library = crateType == "cdylib";
       file =
         if library then
@@ -117,12 +132,17 @@ lib.extendMkDerivation {
               # Even an empty RUSTFLAGS (e.g. RUSTFLAGS = []) overrides
               # Cargo target config. Append to whichever source Cargo reads.
               if [[ -v CARGO_ENCODED_RUSTFLAGS ]]; then
-                ${lib.concatMapStringsSep "\n" (flag: ''
-                  if [[ -n $CARGO_ENCODED_RUSTFLAGS ]]; then
-                    CARGO_ENCODED_RUSTFLAGS+=$'\x1f'
-                  fi
-                  export CARGO_ENCODED_RUSTFLAGS+=${lib.escapeShellArg flag}
-                '') build.rustflags}
+                ${
+                  if windows then
+                    xwinEncodedFlags
+                  else
+                    lib.concatMapStringsSep "\n" (flag: ''
+                      if [[ -n $CARGO_ENCODED_RUSTFLAGS ]]; then
+                        CARGO_ENCODED_RUSTFLAGS+=$'\x1f'
+                      fi
+                      export CARGO_ENCODED_RUSTFLAGS+=${lib.escapeShellArg flag}
+                    '') build.rustflags
+                }
               elif [[ -v RUSTFLAGS ]]; then
                 export RUSTFLAGS="$RUSTFLAGS ${lib.concatStringsSep " " build.rustflags}"
               else

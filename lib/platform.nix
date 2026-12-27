@@ -218,5 +218,12 @@ in
 import ./targets.nix { inherit lib; }
 // {
   inherit forTarget toolchainFor;
-  buildRustPackage = import ./build-rust-package.nix { inherit lib rustPlatform forTarget; };
+  buildRustPackage = import ./build-rust-package.nix {
+    inherit
+      lib
+      rustPlatform
+      forTarget
+      python3
+      ;
+  };
 }

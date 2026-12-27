@@ -45,6 +45,26 @@ let
   );
 in
 {
+  # LIB alone can let a Windows build link even if Cargo ignored xwin's
+  # target rustflags. Inspect the flags Cargo actually gives the build script.
+  windowsFlags = portableRust.buildRustPackage (
+    probe
+    // {
+      target = portableRust.targets.x86_64-windows-msvc;
+      preBuild = ''
+        export RUSTFLAGS=--should-be-ignored
+        export CARGO_ENCODED_RUSTFLAGS=$'--cfg\x1fprobe_flags="two words"'
+      '';
+      postPatch = ''
+        substituteInPlace build.rs --replace-fail 'fn main() {' 'fn main() {
+            let flags = std::env::var("CARGO_ENCODED_RUSTFLAGS").unwrap();
+            for expected in ["probe_flags=\"two words\"", "+crt-static", "linker-flavor=lld-link",
+                             "-nodefaultlib:ucrt", "-defaultlib:libucrt", "/sdk/lib/um/x86_64"] {
+                assert!(flags.contains(expected), "missing {expected} in {flags:?}");
+            }'
+      '';
+    }
+  );
   options = pkgs.runCommand "check-builder-options" { } ''
     printf '%s\n' built installing installed fixed | diff - ${library}/phases
     test -s ${library}/lib/libprobe_api.so
