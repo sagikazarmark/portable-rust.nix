@@ -21,7 +21,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        runner: [depot-ubuntu-24.04-16, depot-ubuntu-24.04-arm-16, depot-macos-26]
+        runner: [depot-ubuntu-latest-16, depot-ubuntu-latest-arm-16, depot-macos-26]
 
     env:
       DEVENV_MAX_JOBS: ${{ matrix.runner == 'depot-macos-26' && 4 || 8 }}
@@ -44,17 +44,17 @@ jobs:
         run: devenv build
 
       - name: Check that releases reject Nix store references
-        if: matrix.runner == 'depot-ubuntu-24.04-16'
+        if: matrix.runner == 'depot-ubuntu-latest-16'
         run: bash tests/store-reference.sh
 
       - name: Collect the cross-compiled binaries and libraries
-        if: matrix.runner == 'depot-ubuntu-24.04-16'
+        if: matrix.runner == 'depot-ubuntu-latest-16'
         run: |
           out=$(devenv build outputs.artifacts | jq -er '."outputs.artifacts"')
           cp -RL "$out" dist
 
       - name: Upload the test artifacts
-        if: matrix.runner == 'depot-ubuntu-24.04-16'
+        if: matrix.runner == 'depot-ubuntu-latest-16'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: probes
@@ -63,7 +63,7 @@ jobs:
 
   checks:
     name: Checks
-    runs-on: depot-ubuntu-24.04
+    runs-on: depot-ubuntu-latest
     timeout-minutes: 30
 
     steps:
@@ -91,7 +91,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        runner: [depot-ubuntu-24.04, depot-ubuntu-24.04-arm, depot-macos-26]
+        runner: [depot-ubuntu-latest, depot-ubuntu-latest-arm, depot-macos-26]
 
     steps:
       - name: Checkout repository
