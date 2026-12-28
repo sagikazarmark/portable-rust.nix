@@ -33,7 +33,9 @@ let
           else
             builtins.path {
               name = "Cargo.lock";
-              path = "${args.src}/${root}/Cargo.lock";
+              # Read from the checkout, not a filtered store path that
+              # doesn't exist yet during `nix flake check --no-build`.
+              path = "${toString (args.src.origSrc or args.src)}/${root}/Cargo.lock";
             }
         );
     in
@@ -114,8 +116,13 @@ in
         ''
         + (args.prePatch or "");
         preBuild = ''
-          # Never treat a local crate's dummy code as fresh, even for custom dummySrc.
-          find . -type f -name '*.rs' -exec touch {} +
+          # Cargo target paths need not end in .rs. Refresh all local inputs
+          # before extraction, excluding any in-tree vendor directory.
+          prune=()
+          if [[ -n ''${cargoVendorDir:-} ]]; then
+            prune=(-samefile "''${cargoRoot:+$cargoRoot/}$cargoVendorDir" -prune -o)
+          fi
+          find . "''${prune[@]}" -type f -exec touch {} +
           inheritCargoArtifacts ${artifacts} ${lib.escapeShellArg (targetDir args)}
         ''
         + (args.preBuild or "");

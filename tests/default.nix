@@ -54,8 +54,11 @@ let
     probeArgs
     // {
       cacheDependencies = true;
-      src = builtins.path {
-        path = probe.src;
+      # Let Crane compose its filter on the original tree: flake check
+      # --no-build does not materialize intermediate builtins.path results.
+      src = lib.cleanSourceWith {
+        inherit (probe) src;
+        name = "probe";
         filter = path: _: baseNameOf path != "build.rs";
       };
     }
@@ -181,7 +184,16 @@ in
     )
   );
   runtime = pkgs.runCommand "load-native-library" { } ''
-    cmp ${native.binary}/${native.binary.installPath} ${cachedProbe}/${cachedProbe.installPath}
+    ${
+      if isDarwin then
+        # Compare what the signed Mach-O executables do, not their signatures.
+        ''
+          ${native.binary}/${native.binary.installPath} | grep -Fx ${native.binary.target.rustTarget}
+          ${cachedProbe}/${cachedProbe.installPath} | grep -Fx ${native.binary.target.rustTarget}
+        ''
+      else
+        "cmp ${native.binary}/${native.binary.installPath} ${cachedProbe}/${cachedProbe.installPath}"
+    }
     ${pkgs.python3}/bin/python3 ${./load.py} ${native.module}/${native.module.installPath}
     ${lib.optionalString (!isDarwin) ''
       ${matrix."${system}-musl".binary}/bin/portable-probe | grep -Fx ${
@@ -225,6 +237,39 @@ in
 }
 // import ./options.nix { inherit pkgs portableRust probe; }
 // lib.optionalAttrs publish {
+  # With matching manifests and store timestamps Cargo can consider a
+  # custom dummy executable fresh. Cargo target paths need no .rs suffix.
+  customDummy =
+    let
+      source =
+        message:
+        pkgs.runCommand "probe" { } ''
+          mkdir "$out"
+          cp ${probe.cargoLock.lockFile} "$out/Cargo.lock"
+          cat > "$out/Cargo.toml" <<'EOF'
+          [package]
+          name = "portable-probe"
+          version = "0.1.0"
+          edition = "2021"
+
+          [[bin]]
+          name = "portable-probe"
+          path = "entry"
+          EOF
+          echo 'fn main() { println!("${message}"); }' > "$out/entry"
+        '';
+      app = portableRust.buildRustPackage {
+        inherit (probe) pname version cargoLock;
+        target = targets.x86_64-linux-musl;
+        src = source "REAL";
+        dummySrc = source "STUB";
+        cacheDependencies = true;
+      };
+    in
+    pkgs.runCommand "check-custom-dummy" { } ''
+      ${app}/${app.installPath} | grep -Fx REAL
+      touch "$out"
+    '';
   inherit (workspace) reproducibility macosDeployment;
   php = import ./php.nix { inherit pkgs portableRust; };
 }
