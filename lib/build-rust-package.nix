@@ -5,6 +5,7 @@
   forTarget,
   python3,
 }:
+depsOnly:
 lib.extendMkDerivation {
   constructDrv = rustPlatform.buildRustPackage;
   excludeDrvArgNames = [
@@ -97,12 +98,14 @@ lib.extendMkDerivation {
       if library then !(args ? bin) else !(args ? libName)
     ) "portable-rust: use bin for a binary and libName for a cdylib";
     build.defaults
-    // build.artifactAttrs {
-      path = "$out/${dest}";
-      release = profile != "debug";
-      postFixup = args.postFixup or "";
-      postInstallCheck = args.postInstallCheck or "";
-    }
+    // lib.optionalAttrs (!depsOnly) (
+      build.artifactAttrs {
+        path = "$out/${dest}";
+        release = profile != "debug";
+        postFixup = args.postFixup or "";
+        postInstallCheck = args.postInstallCheck or "";
+      }
+    )
     // {
       inherit buildAndTestSubdir;
       nativeBuildInputs = build.nativeBuildInputs ++ nativeBuildInputs;

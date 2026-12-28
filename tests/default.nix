@@ -43,6 +43,23 @@ let
     );
   }) targets;
   native = matrix.${if isDarwin then system else "${system}-glibc"};
+  probeArgs = probe // {
+    inherit (native.binary) target;
+  };
+  probeDeps = portableRust.buildDepsOnly probeArgs;
+  cachedProbe = portableRust.buildRustPackage (probeArgs // { cargoArtifacts = probeDeps; });
+  # Changing a local build script must invalidate the application, not its
+  # dependencies. The runtime check below also requires the real script to run.
+  withoutScript = portableRust.buildRustPackage (
+    probeArgs
+    // {
+      cacheDependencies = true;
+      src = builtins.path {
+        path = probe.src;
+        filter = path: _: baseNameOf path != "build.rs";
+      };
+    }
+  );
   windows = matrix.x86_64-windows-msvc;
   windowsCheck = portableRust.forTarget {
     target = targets.x86_64-windows-msvc;
@@ -74,6 +91,10 @@ let
 in
 {
   evaluation =
+    assert withoutScript.outPath != cachedProbe.outPath;
+    assert withoutScript.cargoArtifacts.outPath == probeDeps.outPath;
+    assert
+      (portableRust.buildDepsOnly (probeArgs // { buildFeatures = [ ]; })).outPath != probeDeps.outPath;
     assert targets.x86_64-windows-msvc.rustTarget == "x86_64-pc-windows-msvc";
     assert fails (mkTarget {
       arch = "aarch64";
@@ -160,6 +181,7 @@ in
     )
   );
   runtime = pkgs.runCommand "load-native-library" { } ''
+    cmp ${native.binary}/${native.binary.installPath} ${cachedProbe}/${cachedProbe.installPath}
     ${pkgs.python3}/bin/python3 ${./load.py} ${native.module}/${native.module.installPath}
     ${lib.optionalString (!isDarwin) ''
       ${matrix."${system}-musl".binary}/bin/portable-probe | grep -Fx ${

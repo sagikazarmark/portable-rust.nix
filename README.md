@@ -60,6 +60,9 @@ For a Rust library declaring `crate-type = ["cdylib"]`, set
 `crateType = "cdylib";`. The result is `lib/lib<name>.so`, `lib/lib<name>.dylib`
 or `lib/<name>.dll`. A musl shared library loads in a musl process.
 
+Set `cacheDependencies = true;` to [cache compiled Cargo dependencies](docs/api.md#compiled-dependency-cache)
+separately for each target, for example on ephemeral CI runners using Cachix.
+
 ## How it works
 
 Nixpkgs' `rustPlatform.buildRustPackage` vendors dependencies and runs the
