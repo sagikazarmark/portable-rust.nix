@@ -24,6 +24,54 @@ The result is a Nixpkgs scope. For example, use
 `portableRust.overrideScope (_: _: { zig = myZig; })` to change Zig for both
 the Cargo builder and the low-level linker setup.
 
+## Compiled dependency cache
+
+`cacheDependencies = true;` splits the build into two derivations. The first
+compiles a minimal version of the workspace with the same driver, toolchain,
+target, profile and features. The second restores the compiled dependencies,
+builds the real sources and validates the installed binary or library.
+Nixpkgs still handles vendoring. The adapter uses [Crane](https://crane.dev/)
+for the dummy workspace and compressed Cargo artifacts.
+
+```nix
+let
+  args = {
+    inherit pname version src cargoLock;
+    target = portableRust.targets.aarch64-linux-musl;
+  };
+  app = portableRust.buildRustPackage (args // { cacheDependencies = true; });
+in {
+  default = app;
+  deps = app.cargoArtifacts;
+}
+```
+
+In CI, publish the **deps** output as well as the app. It is a build input,
+not part of the installed binary's runtime closure. With the packages above,
+`nix build --no-link --print-out-paths .#deps | cachix push "$CACHIX_CACHE"`
+publishes just the compiled dependencies. A cache that watches all builds
+can publish them automatically.
+
+Alternatively, pass `cargoArtifacts = portableRust.buildDepsOnly args;`
+explicitly. `cargoArtifacts` takes precedence; `null` disables reuse.
+Keep the build settings identical. The cache is opt-in and a cold build
+also pays for compiling the dummy project and compressing its `target/`.
+
+Use local sources and a lockfile. Crane inspects the workspace at evaluation
+time; pass `dummySrc` for generated or fetched sources, custom layouts or
+sources that need extra files. It must contain valid manifests, the matching
+lockfile and stub targets. Keep source-specific hooks on the final build and
+put compiler settings in `env` or the builder arguments. The dependency
+build skips application build/install hooks. The default Cargo target
+directory is required.
+
+Other builders can use `portable-rust.lib.makeCargoArtifacts { inherit pkgs; }`
+with `{ build, buildDeps, targetDir, prepareDummy }`. `build` and `buildDeps`
+are Nixpkgs-style builders. `targetDir` and `prepareDummy` take the project
+arguments and return the artifact directory and a shell snippet respectively.
+The result exposes `build` and `buildDepsOnly`. The adapter accepts an optional
+`craneLib` alongside `pkgs` and does not require the portable toolchain.
+
 ## What belongs here?
 
 | Concern | Dioxus | [ext-php-rs.nix](https://github.com/sagikazarmark/ext-php-rs.nix/tree/879af563e1298dafe40bb465896f55a0a8b6dfaf/lib/build-extension) |

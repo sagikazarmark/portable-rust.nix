@@ -34,6 +34,7 @@ let
       common
       // {
         target = targets.aarch64-linux-musl;
+        cacheDependencies = true;
         cargoHash = "sha256-OCj06LZNhM0SD7/SWyyDiKi+9MhDupoUmvaBRuSCRPw=";
         buildAndTestSubdir = "workspace/cli";
       }
@@ -43,13 +44,29 @@ let
   };
   # A distinct derivation forces a second build with a different output path.
   # Keep the vendor layout identical: Rust embeds it in panic locations.
-  rebuilt = apps.x86_64-linux-glibc.overrideAttrs { name = "ledger-rebuilt"; };
+  rebuilt = buildRustPackage (
+    locked
+    // {
+      target = glibc;
+      cacheDependencies = true;
+      preBuild = ''
+        test -n "$(find target/${glibc.rustTarget}/dist -name 'libserde-*.rlib' -print -quit)"
+        touch before-build
+      '';
+      postBuild = ''
+        test -z "$(find target -name 'libserde-*.rlib' -newer before-build -print -quit)"
+      '';
+    }
+  );
   defaultDarwin = portableRust.forTarget { target = targets.aarch64-darwin; };
 in
 {
   inherit apps;
   reproducibility =
     assert apps.x86_64-linux-glibc.drvPath != rebuilt.drvPath;
+    assert
+      apps.aarch64-linux-musl.cargoDeps.outPath
+      == apps.aarch64-linux-musl.cargoArtifacts.cargoDeps.outPath;
     pkgs.runCommand "compare-ledger-builds" { } ''
       cmp ${apps.x86_64-linux-glibc}/${common.installPath} ${rebuilt}/${common.installPath}
       touch "$out"

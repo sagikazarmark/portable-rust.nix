@@ -3,6 +3,7 @@
   lib,
   stdenv,
   rustPlatform,
+  cargoArtifacts,
   rustToolchain ? null,
   rust-bin ? null,
   zig,
@@ -214,11 +215,7 @@ let
         allowedLibraries
         ;
     };
-in
-import ./targets.nix { inherit lib; }
-// {
-  inherit forTarget toolchainFor;
-  buildRustPackage = import ./build-rust-package.nix {
+  build = import ./build-rust-package.nix {
     inherit
       lib
       rustPlatform
@@ -226,4 +223,16 @@ import ./targets.nix { inherit lib; }
       python3
       ;
   };
+  builders = cargoArtifacts {
+    # The driver explicitly sets CARGO_TARGET_DIR before entering a workspace.
+    targetDir = _: "target";
+    build = build false;
+    buildDeps = build true;
+  };
+in
+import ./targets.nix { inherit lib; }
+// {
+  inherit forTarget toolchainFor;
+  buildRustPackage = builders.build;
+  inherit (builders) buildDepsOnly;
 }
